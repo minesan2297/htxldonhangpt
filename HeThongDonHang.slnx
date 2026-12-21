@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/NotificationService/NotificationService.csproj" />
+    <Project Path="src/OrderService.Api/OrderService.Api.csproj" />
+    <Project Path="src/OrderService.Worker/OrderService.Worker.csproj" />
+  </Folder>
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/OrderSystem.Contracts/OrderSystem.Contracts.csproj" />
+    <Project Path="src/BuildingBlocks/OrderSystem.Infrastructure/OrderSystem.Infrastructure.csproj" />
+  </Folder>
+</Solution>
