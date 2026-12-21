@@ -1,5 +1,5 @@
-# Hethongxulydonhangphantan
-Được thực hiện bởi sinh viên lớp CNTT K23C - Đinh Bách Hợp - DTC245201006 dưới sự giảng dạy và hướng dẫn của cô Dương Thu Mây
+# Hệ thống xử lý đơn hàng phân tán
+Được thực hiện bởi sinh viên lớp CNTT K23C - Đinh Bách Hợp - DTC245201006 dưới sự giảng dạy và hướng dẫn của Tiến Sĩ Dương Thu Mây
 
 ## Yêu cầu môi trường
 - .NET 10 SDK
