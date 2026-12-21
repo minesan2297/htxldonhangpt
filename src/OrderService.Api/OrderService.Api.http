@@ -1,0 +1,31 @@
+@baseUrl = http://localhost:5021
+
+### Kiem tra API dang chay
+GET {{baseUrl}}/
+
+### Tao don hang moi
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "customerName": "Nguyen Van A",
+  "items": [
+    { "productName": "Ban phim co", "quantity": 1 },
+    { "productName": "Chuot khong day", "quantity": 2 }
+  ]
+}
+
+### Test validate (danh sach san pham rong -> 400)
+POST {{baseUrl}}/orders
+Content-Type: application/json
+
+{
+  "customerName": "Nguyen Van A",
+  "items": []
+}
+
+### Lay danh sach don hang
+GET {{baseUrl}}/orders
+
+### Lay chi tiet 1 don hang (thay id that vao)
+GET {{baseUrl}}/orders/00000000-0000-0000-0000-000000000000

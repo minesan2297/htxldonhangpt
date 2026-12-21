@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using OrderService.Api.Endpoints;
 using OrderSystem.Infrastructure.Data;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,5 +13,6 @@ builder.Services.AddDbContext<OrderDbContext>(options =>
 var app = builder.Build();
 
 app.MapGet("/", () => "OrderService API is running");
+app.MapOrderEndpoints();
 
 app.Run();
