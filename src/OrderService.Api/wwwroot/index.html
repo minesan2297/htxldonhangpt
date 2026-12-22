@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hệ thống xử lý đơn hàng phân tán</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Hệ thống xử lý đơn hàng phân tán</h1>
+      <div id="signalr-status" class="conn-badge disconnected">SignalR: Đang kết nối...</div>
+    </header>
+
+    <section class="card">
+      <h2>Tạo đơn hàng mới</h2>
+      <form id="order-form">
+        <div class="field">
+          <label for="customer-name">Tên khách hàng</label>
+          <input id="customer-name" type="text" placeholder="Ví dụ: Nguyen Van A (chứa 'fail' để giả lập lỗi)" required>
+        </div>
+
+        <div class="field">
+          <label>Danh sách sản phẩm</label>
+          <div id="items-container"></div>
+          <button type="button" id="add-item-btn" class="btn-secondary">+ Thêm sản phẩm</button>
+        </div>
+
+        <div class="actions">
+          <button type="submit" class="btn-primary">Gửi đơn hàng</button>
+          <span id="form-error" class="error-text"></span>
+        </div>
+      </form>
+    </section>
+
+    <section class="card">
+      <div class="section-header">
+        <h2>Danh sách đơn hàng</h2>
+        <button type="button" id="refresh-btn" class="btn-secondary">Tải lại</button>
+      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Mã đơn</th>
+            <th>Khách hàng</th>
+            <th>Sản phẩm</th>
+            <th>Thời điểm tạo</th>
+            <th>Trạng thái</th>
+          </tr>
+        </thead>
+        <tbody id="orders-body">
+          <tr><td colspan="5" class="empty">Đang tải...</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="card">
+      <h2>Nhật ký thông báo realtime (SignalR)</h2>
+      <ul id="event-log" class="event-log"></ul>
+    </section>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

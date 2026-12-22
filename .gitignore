@@ -6,6 +6,7 @@
 # dotenv files
 .env
 .agent/
+tailieu1/
 
 # User-specific files
 *.rsuser

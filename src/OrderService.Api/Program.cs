@@ -17,7 +17,14 @@ builder.Services.AddSingleton<RabbitMqConnectionProvider>();
 
 var app = builder.Build();
 
-app.MapGet("/", () => "OrderService API is running");
+app.UseDefaultFiles();
+app.UseStaticFiles();
+
+app.MapGet("/config", (IConfiguration config) => Results.Ok(new
+{
+    notificationHubUrl = config["NotificationHubUrl"] ?? string.Empty
+}));
+
 app.MapOrderEndpoints();
 
 app.Run();
