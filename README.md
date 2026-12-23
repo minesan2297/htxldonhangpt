@@ -14,32 +14,53 @@ Web Client (wwwroot) -> OrderService.Api -> RabbitMQ (order-processing) -> Order
 ### Các thành phần trong solution (`HeThongDonHang.slnx`)
 - `src/BuildingBlocks/OrderSystem.Contracts`: enum `OrderStatus`, tên queue/exchange (`RabbitMqNames`), message `ProcessOrderMessage` và event `OrderStatusChangedEvent`.
 - `src/BuildingBlocks/OrderSystem.Infrastructure`: entity `Order`/`OrderItem`, `OrderDbContext`, EF Core migrations và `RabbitMqConnectionProvider`.
-- `src/OrderService.Api`: ASP.NET Core Minimal API tiếp nhận/tra cứu đơn hàng, đẩy job vào RabbitMQ và phục vụ giao diện web tại `wwwroot/`.
+- `src/OrderService.Api`: ASP.NET Core Minimal API tiếp nhận/tra cứu đơn hàng, tự migrate database khi khởi động, đẩy job vào RabbitMQ và phục vụ giao diện web tại `wwwroot/`.
 - `src/OrderService.Worker`: Worker nền nhận job từ queue `order-processing`, cập nhật trạng thái đơn (`Pending -> Processing -> Completed / Failed`) và phát sự kiện lên exchange `order-events`.
 - `src/NotificationService`: nhận sự kiện từ RabbitMQ qua queue `notification-order-status` và đẩy thông báo realtime tới client qua SignalR Hub (`/hubs/orders`).
 
 ## Yêu cầu môi trường
-- .NET 10 SDK (đã khóa phiên bản trong `global.json`)
-- Docker Desktop
+- Docker Desktop (khuyên dùng để chạy toàn bộ 5 container)
+- .NET 10 SDK (đã khóa phiên bản trong `global.json`, chỉ cần khi chạy local không qua Docker)
 
-## Cách chạy (giai đoạn hiện tại: chạy hạ tầng bằng Docker, 3 service chạy local)
+## Cách chạy
+
+### Cách 1: Chạy toàn bộ hệ thống bằng Docker Compose (5 container)
 
 1. Tạo file `.env` từ file mẫu:
 ```powershell
 copy .env.example .env
 ```
 
-2. Khởi chạy PostgreSQL và RabbitMQ bằng Docker Compose:
+2. Build và khởi chạy toàn bộ hệ thống (`postgres`, `rabbitmq`, `order-api`, `order-worker`, `notification-service`):
 ```powershell
-docker compose up -d
+docker compose up --build -d
 ```
 
-3. Cập nhật bảng database bằng EF Core migration (chạy lần đầu):
+3. Kiểm tra trạng thái và log:
+```powershell
+docker compose ps
+docker compose logs -f order-api order-worker notification-service
+```
+
+4. Dừng hệ thống:
+```powershell
+docker compose down
+```
+
+### Cách 2: Chạy 3 service local để phát triển
+
+1. Tạo file `.env` và chỉ bật hạ tầng (`postgres`, `rabbitmq`):
+```powershell
+copy .env.example .env
+docker compose up -d postgres rabbitmq
+```
+
+2. Cập nhật bảng database (lần đầu hoặc khi có migration mới):
 ```powershell
 dotnet ef database update --project src/BuildingBlocks/OrderSystem.Infrastructure --startup-project src/OrderService.Api
 ```
 
-4. Mở 3 terminal và chạy độc lập 3 service:
+3. Mở 3 terminal và chạy độc lập 3 service:
 ```powershell
 # Terminal 1 - OrderService.Api (cổng 5021)
 dotnet run --project src/OrderService.Api
@@ -51,19 +72,39 @@ dotnet run --project src/OrderService.Worker
 dotnet run --project src/NotificationService
 ```
 
-## Địa chỉ truy cập & Kiểm thử
+## Địa chỉ truy cập & Endpoint chính
 - **Giao diện web & REST API**: `http://localhost:5021`
 - **SignalR Hub**: `http://localhost:5004/hubs/orders`
 - **RabbitMQ Management**: `http://localhost:15672` (mặc định `guest` / `guest`)
+- **Health check API**: `http://localhost:5021/health`
+- **Health check Notification**: `http://localhost:5004/health`
 
-### Các endpoint REST chính
-- `POST /orders` — Tạo đơn hàng mới (`Pending`) và đẩy vào hàng đợi `order-processing`
+### Các endpoint REST
+- `POST /orders` — Tạo đơn hàng mới (`Pending`) và đẩy vào hàng đợi `order-processing` (trả `503` nếu RabbitMQ tạm dừng)
 - `GET /orders` — Lấy danh sách đơn hàng
 - `GET /orders/{id}` — Xem chi tiết một đơn hàng
 - `GET /config` — Trả về cấu hình `notificationHubUrl` cho giao diện web
+- `GET /health` — Kiểm tra tình trạng dịch vụ
 
-### Kịch bản thử nhanh
-1. Mở `http://localhost:5021`, kiểm tra góc trên phải hiện **SignalR: Đã kết nối**.
-2. Tạo đơn với tên khách hàng bình thường -> trạng thái tự cập nhật realtime `Pending -> Processing -> Completed` sau 3 giây.
-3. Tạo đơn có chữ `fail` trong tên khách hàng -> trạng thái tự cập nhật `Pending -> Processing -> Failed`.
-4. Có thể gửi request trực tiếp qua file `src/OrderService.Api/OrderService.Api.http`.
+Có thể gửi request trực tiếp qua file `src/OrderService.Api/OrderService.Api.http`.
+
+## Kiểm thử nhanh & khả năng chịu lỗi
+1. **Luồng chuẩn**: mở `http://localhost:5021`, kiểm tra **SignalR: Đã kết nối**, tạo đơn bình thường (`Pending -> Processing -> Completed`) và đơn có chữ `fail` trong tên khách (`Pending -> Processing -> Failed`).
+2. **Dừng tạm `order-worker`**:
+   ```powershell
+   docker compose stop order-worker
+   ```
+   Tạo 1–2 đơn hàng trên web (đơn ở trạng thái `Pending`, message được giữ trong queue `order-processing`). Bật lại worker:
+   ```powershell
+   docker compose start order-worker
+   ```
+   Các đơn tồn đọng sẽ được xử lý tiếp và đẩy cập nhật realtime về web.
+3. **Dừng tạm `rabbitmq`**:
+   ```powershell
+   docker compose stop rabbitmq
+   ```
+   `POST /orders` trả `503` rõ ràng, trong khi `GET /orders` vẫn đọc được từ PostgreSQL. Bật lại:
+   ```powershell
+   docker compose start rabbitmq
+   ```
+   Worker và NotificationService tự kết nối lại.

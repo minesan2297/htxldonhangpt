@@ -1,0 +1,13 @@
+**/.git
+**/.gitignore
+**/.vs
+**/.vscode
+**/.agent
+**/bin
+**/obj
+tailieu1/
+docs/
+.env
+global.json
+README.md
+docker-compose.yml
