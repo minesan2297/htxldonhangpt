@@ -17,59 +17,70 @@ public class OrderProcessingConsumer(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var connection = await rabbitProvider.GetConnectionAsync(stoppingToken);
-        await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
-
-        await channel.QueueDeclareAsync(
-            queue: RabbitMqNames.OrderProcessingQueue,
-            durable: true,
-            exclusive: false,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: stoppingToken);
-
-        await channel.ExchangeDeclareAsync(
-            exchange: RabbitMqNames.OrderEventsExchange,
-            type: ExchangeType.Fanout,
-            durable: true,
-            autoDelete: false,
-            arguments: null,
-            cancellationToken: stoppingToken);
-
-        await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: stoppingToken);
-
-        var consumer = new AsyncEventingBasicConsumer(channel);
-        consumer.ReceivedAsync += async (_, ea) =>
+        try
         {
-            try
+            var connection = await rabbitProvider.GetConnectionAsync(maxRetries: int.MaxValue, cancellationToken: stoppingToken);
+            await using var channel = await connection.CreateChannelAsync(cancellationToken: stoppingToken);
+
+            await channel.QueueDeclareAsync(
+                queue: RabbitMqNames.OrderProcessingQueue,
+                durable: true,
+                exclusive: false,
+                autoDelete: false,
+                arguments: null,
+                cancellationToken: stoppingToken);
+
+            await channel.ExchangeDeclareAsync(
+                exchange: RabbitMqNames.OrderEventsExchange,
+                type: ExchangeType.Fanout,
+                durable: true,
+                autoDelete: false,
+                arguments: null,
+                cancellationToken: stoppingToken);
+
+            await channel.BasicQosAsync(prefetchSize: 0, prefetchCount: 1, global: false, cancellationToken: stoppingToken);
+
+            var consumer = new AsyncEventingBasicConsumer(channel);
+            consumer.ReceivedAsync += async (_, ea) =>
             {
-                var message = JsonSerializer.Deserialize<ProcessOrderMessage>(ea.Body.Span);
-                if (message is null)
+                try
                 {
-                    logger.LogWarning("Message khong hop le, bo qua.");
+                    var message = JsonSerializer.Deserialize<ProcessOrderMessage>(ea.Body.Span);
+                    if (message is null)
+                    {
+                        logger.LogWarning("Message khong hop le, bo qua.");
+                        await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
+                        return;
+                    }
+
+                    await ProcessOrderAsync(message, channel, stoppingToken);
                     await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
-                    return;
                 }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    // Dang tat service, khong ACK de message quay lai queue
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Loi khi xu ly message deliveryTag={Tag}", ea.DeliveryTag);
+                    await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);
+                }
+            };
 
-                await ProcessOrderAsync(message, channel, stoppingToken);
-                await channel.BasicAckAsync(ea.DeliveryTag, multiple: false, cancellationToken: stoppingToken);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Loi khi xu ly message deliveryTag={Tag}", ea.DeliveryTag);
-                await channel.BasicNackAsync(ea.DeliveryTag, multiple: false, requeue: true, cancellationToken: stoppingToken);
-            }
-        };
+            await channel.BasicConsumeAsync(
+                queue: RabbitMqNames.OrderProcessingQueue,
+                autoAck: false,
+                consumer: consumer,
+                cancellationToken: stoppingToken);
 
-        await channel.BasicConsumeAsync(
-            queue: RabbitMqNames.OrderProcessingQueue,
-            autoAck: false,
-            consumer: consumer,
-            cancellationToken: stoppingToken);
+            logger.LogInformation("OrderService.Worker dang lang nghe queue {Queue}...", RabbitMqNames.OrderProcessingQueue);
 
-        logger.LogInformation("OrderService.Worker dang lang nghe queue {Queue}...", RabbitMqNames.OrderProcessingQueue);
-
-        await Task.Delay(Timeout.Infinite, stoppingToken);
+            await Task.Delay(Timeout.Infinite, stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            logger.LogInformation("OrderService.Worker dang dung lai...");
+        }
     }
 
     private async Task ProcessOrderAsync(ProcessOrderMessage message, IChannel channel, CancellationToken ct)

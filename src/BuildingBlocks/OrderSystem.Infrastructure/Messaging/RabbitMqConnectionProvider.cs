@@ -12,7 +12,9 @@ public class RabbitMqConnectionProvider(
     private readonly SemaphoreSlim _lock = new(1, 1);
     private IConnection? _connection;
 
-    public async Task<IConnection> GetConnectionAsync(CancellationToken cancellationToken = default)
+    public async Task<IConnection> GetConnectionAsync(
+        int maxRetries = 5,
+        CancellationToken cancellationToken = default)
     {
         if (_connection is { IsOpen: true })
             return _connection;
@@ -31,24 +33,26 @@ public class RabbitMqConnectionProvider(
                 Password = _options.Password
             };
 
-            const int maxRetries = 5;
-            for (var attempt = 1; attempt <= maxRetries; attempt++)
+            var attempt = 0;
+            while (true)
             {
+                attempt++;
                 try
                 {
                     _connection = await factory.CreateConnectionAsync(cancellationToken);
                     logger.LogInformation("Da ket noi RabbitMQ tai {Host}:{Port}", _options.HostName, _options.Port);
                     return _connection;
                 }
-                catch (Exception ex) when (attempt < maxRetries)
+                catch (Exception ex) when (attempt < maxRetries && !cancellationToken.IsCancellationRequested)
                 {
-                    logger.LogWarning(ex, "Ket noi RabbitMQ that bai (lan {Attempt}/{Max}). Thu lai sau 3 giay...", attempt, maxRetries);
-                    await Task.Delay(TimeSpan.FromSeconds(3), cancellationToken);
+                    var delaySeconds = Math.Min(attempt * 2, 10);
+                    var jitterMs = Random.Shared.Next(0, 500);
+                    logger.LogWarning(ex,
+                        "Ket noi RabbitMQ that bai (lan {Attempt}). Thu lai sau {Delay}s...",
+                        attempt, delaySeconds);
+                    await Task.Delay(TimeSpan.FromSeconds(delaySeconds) + TimeSpan.FromMilliseconds(jitterMs), cancellationToken);
                 }
             }
-
-            _connection = await factory.CreateConnectionAsync(cancellationToken);
-            return _connection;
         }
         finally
         {

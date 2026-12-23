@@ -34,6 +34,25 @@ public static class OrderEndpoints
             if (request.Items.Any(i => string.IsNullOrWhiteSpace(i.ProductName) || i.Quantity <= 0))
                 return Results.BadRequest(new { error = "Ten san pham khong duoc trong va so luong phai lon hon 0." });
 
+            IConnection connection;
+            IChannel channel;
+            try
+            {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                timeoutCts.CancelAfter(TimeSpan.FromSeconds(5));
+                connection = await rabbitProvider.GetConnectionAsync(maxRetries: 2, cancellationToken: timeoutCts.Token);
+                channel = await connection.CreateChannelAsync(cancellationToken: timeoutCts.Token);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Khong the ket noi RabbitMQ khi tao don hang.");
+                return Results.Json(
+                    new { error = "He thong hang doi (RabbitMQ) tam thoi gian doan. Vui long thu lai sau." },
+                    statusCode: 503);
+            }
+
+            await using var rabbitChannel = channel;
+
             var order = new Order
             {
                 Id = Guid.NewGuid(),
@@ -50,28 +69,36 @@ public static class OrderEndpoints
             db.Orders.Add(order);
             await db.SaveChangesAsync(ct);
 
-            var message = new ProcessOrderMessage(order.Id, order.CustomerName, order.CreatedAt);
-            var connection = await rabbitProvider.GetConnectionAsync(ct);
-            await using var channel = await connection.CreateChannelAsync(cancellationToken: ct);
+            try
+            {
+                var message = new ProcessOrderMessage(order.Id, order.CustomerName, order.CreatedAt);
 
-            await channel.QueueDeclareAsync(
-                queue: RabbitMqNames.OrderProcessingQueue,
-                durable: true,
-                exclusive: false,
-                autoDelete: false,
-                arguments: null,
-                cancellationToken: ct);
+                await rabbitChannel.QueueDeclareAsync(
+                    queue: RabbitMqNames.OrderProcessingQueue,
+                    durable: true,
+                    exclusive: false,
+                    autoDelete: false,
+                    arguments: null,
+                    cancellationToken: ct);
 
-            var body = JsonSerializer.SerializeToUtf8Bytes(message);
-            var props = new BasicProperties { Persistent = true };
+                var body = JsonSerializer.SerializeToUtf8Bytes(message);
+                var props = new BasicProperties { Persistent = true };
 
-            await channel.BasicPublishAsync(
-                exchange: string.Empty,
-                routingKey: RabbitMqNames.OrderProcessingQueue,
-                mandatory: false,
-                basicProperties: props,
-                body: body,
-                cancellationToken: ct);
+                await rabbitChannel.BasicPublishAsync(
+                    exchange: string.Empty,
+                    routingKey: RabbitMqNames.OrderProcessingQueue,
+                    mandatory: false,
+                    basicProperties: props,
+                    body: body,
+                    cancellationToken: ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Da luu don {OrderId} nhung gui RabbitMQ that bai.", order.Id);
+                return Results.Json(
+                    new { error = "Khong gui duoc yeu cau xu ly vao RabbitMQ.", orderId = order.Id },
+                    statusCode: 503);
+            }
 
             logger.LogInformation("Da tao don {OrderId} va day vao queue {Queue}", order.Id, RabbitMqNames.OrderProcessingQueue);
 

@@ -24,6 +24,7 @@ var app = builder.Build();
 app.UseCors("ClientCors");
 
 app.MapGet("/", () => "NotificationService is running");
+app.MapGet("/health", () => Results.Ok(new { status = "Healthy", service = "NotificationService" }));
 app.MapHub<OrderStatusHub>("/hubs/orders");
 
 app.Run();
