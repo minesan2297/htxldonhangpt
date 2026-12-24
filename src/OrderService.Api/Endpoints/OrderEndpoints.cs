@@ -126,6 +126,24 @@ public static class OrderEndpoints
 
             return Results.Ok(ToResponse(order));
         });
+
+        group.MapGet("/{id:guid}/history", async (Guid id, OrderDbContext db, CancellationToken ct) =>
+        {
+            var exists = await db.Orders.AnyAsync(o => o.Id == id, ct);
+            if (!exists)
+                return Results.NotFound(new { error = "Khong tim thay don hang." });
+
+            var history = await db.OrderStatusHistories
+                .Where(h => h.OrderId == id)
+                .OrderBy(h => h.ChangedAt)
+                .ToListAsync(ct);
+
+            var response = history
+                .Select(h => new OrderStatusHistoryResponse(h.Status.ToString(), h.ChangedAt))
+                .ToList();
+
+            return Results.Ok(response);
+        });
     }
 
     private static OrderResponse ToResponse(Order order) => new(

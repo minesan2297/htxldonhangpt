@@ -7,8 +7,11 @@
 Web Client (wwwroot) -> OrderService.Api -> RabbitMQ (order-processing) -> OrderService.Worker
         ^                      |                                                    |
         |                      +------------------> PostgreSQL <--------------------+
-        |                                                                           |
+        |                                               ^                           |
+        |                                               |                           v
         +---- SignalR (/hubs/orders) <--- NotificationService <--- RabbitMQ (order-events)
+                                                                        |
+                                                                        +--> AuditService.Worker --> PostgreSQL (OrderStatusHistories)
 ```
 
 Xem chi tiết sơ đồ luồng, bảng ánh xạ MEP và phân tích điểm lỗi tại [docs/architecture.md](docs/architecture.md).
@@ -19,21 +22,22 @@ Xem chi tiết sơ đồ luồng, bảng ánh xạ MEP và phân tích điểm l
 - `src/OrderService.Api`: ASP.NET Core Minimal API tiếp nhận/tra cứu đơn hàng, tự migrate database khi khởi động, đẩy job vào RabbitMQ và phục vụ giao diện web tại `wwwroot/`.
 - `src/OrderService.Worker`: Worker nền nhận job từ queue `order-processing`, cập nhật trạng thái đơn (`Pending -> Processing -> Completed / Failed`) và phát sự kiện lên exchange `order-events`.
 - `src/NotificationService`: nhận sự kiện từ RabbitMQ qua queue `notification-order-status` và đẩy thông báo realtime tới client qua SignalR Hub (`/hubs/orders`).
+- `src/AuditService.Worker`: subscriber thứ hai của exchange `order-events` (queue riêng `audit-order-status`), ghi lịch sử chuyển trạng thái đơn vào bảng `OrderStatusHistories`.
 
 ## Yêu cầu môi trường
-- Docker Desktop (khuyên dùng để chạy toàn bộ 5 container)
+- Docker Desktop (khuyên dùng để chạy toàn bộ 6 container)
 - .NET 10 SDK (đã khóa phiên bản trong `global.json`, chỉ cần khi chạy local không qua Docker)
 
 ## Cách chạy
 
-### Cách 1: Chạy toàn bộ hệ thống bằng Docker Compose (5 container)
+### Cách 1: Chạy toàn bộ hệ thống bằng Docker Compose (6 container)
 
 1. Tạo file `.env` từ file mẫu:
 ```powershell
 copy .env.example .env
 ```
 
-2. Build và khởi chạy toàn bộ hệ thống (`postgres`, `rabbitmq`, `order-api`, `order-worker`, `notification-service`):
+2. Build và khởi chạy toàn bộ hệ thống (`postgres`, `rabbitmq`, `order-api`, `order-worker`, `notification-service`, `audit-worker`):
 ```powershell
 docker compose up --build -d
 ```
@@ -41,7 +45,7 @@ docker compose up --build -d
 3. Kiểm tra trạng thái và log:
 ```powershell
 docker compose ps
-docker compose logs -f order-api order-worker notification-service
+docker compose logs -f order-api order-worker notification-service audit-worker
 ```
 
 4. Dừng hệ thống:
@@ -49,7 +53,7 @@ docker compose logs -f order-api order-worker notification-service
 docker compose down
 ```
 
-### Cách 2: Chạy 3 service local để phát triển
+### Cách 2: Chạy 4 service local để phát triển
 
 1. Tạo file `.env` và chỉ bật hạ tầng (`postgres`, `rabbitmq`):
 ```powershell
@@ -62,7 +66,7 @@ docker compose up -d postgres rabbitmq
 dotnet ef database update --project src/BuildingBlocks/OrderSystem.Infrastructure --startup-project src/OrderService.Api
 ```
 
-3. Mở 3 terminal và chạy độc lập 3 service:
+3. Mở 4 terminal và chạy độc lập 4 service:
 ```powershell
 # Terminal 1 - OrderService.Api (cổng 5021)
 dotnet run --project src/OrderService.Api
@@ -72,6 +76,9 @@ dotnet run --project src/OrderService.Worker
 
 # Terminal 3 - NotificationService (cổng 5004)
 dotnet run --project src/NotificationService
+
+# Terminal 4 - AuditService.Worker
+dotnet run --project src/AuditService.Worker
 ```
 
 ## Địa chỉ truy cập & Endpoint chính
@@ -85,6 +92,7 @@ dotnet run --project src/NotificationService
 - `POST /orders` — Tạo đơn hàng mới (`Pending`) và đẩy vào hàng đợi `order-processing` (trả `503` nếu RabbitMQ tạm dừng)
 - `GET /orders` — Lấy danh sách đơn hàng
 - `GET /orders/{id}` — Xem chi tiết một đơn hàng
+- `GET /orders/{id}/history` — Xem lịch sử thay đổi trạng thái của một đơn hàng (do `AuditService.Worker` ghi nhận)
 - `GET /config` — Trả về cấu hình `notificationHubUrl` cho giao diện web
 - `GET /health` — Kiểm tra tình trạng dịch vụ
 
@@ -109,4 +117,13 @@ Có thể gửi request trực tiếp qua file `src/OrderService.Api/OrderServic
    ```powershell
    docker compose start rabbitmq
    ```
-   Worker và NotificationService tự kết nối lại.
+   Worker, NotificationService và AuditService.Worker tự kết nối lại.
+4. **Dừng tạm `audit-worker` (chứng minh Pub/Sub độc lập)**:
+   ```powershell
+   docker compose stop audit-worker
+   ```
+   Tạo 1 đơn hàng mới trên web — đơn vẫn chuyển `Completed` và đẩy SignalR bình thường, `GET /orders/{id}/history` tạm rỗng `[]` (sự kiện chờ trong queue `audit-order-status`). Bật lại:
+   ```powershell
+   docker compose start audit-worker
+   ```
+   `GET /orders/{id}/history` sẽ được ghi bù đủ 2 dòng (`Processing`, `Completed`).

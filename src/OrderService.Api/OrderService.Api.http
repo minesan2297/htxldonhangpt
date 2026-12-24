@@ -29,3 +29,6 @@ GET {{baseUrl}}/orders
 
 ### Lay chi tiet 1 don hang (thay id that vao)
 GET {{baseUrl}}/orders/00000000-0000-0000-0000-000000000000
+
+### Lay lich su thay doi trang thai don hang (thay id that vao)
+GET {{baseUrl}}/orders/00000000-0000-0000-0000-000000000000/history

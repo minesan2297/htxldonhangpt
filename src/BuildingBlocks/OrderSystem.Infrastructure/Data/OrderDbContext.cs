@@ -7,6 +7,7 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : DbContex
 {
     public DbSet<Order> Orders => Set<Order>();
     public DbSet<OrderItem> OrderItems => Set<OrderItem>();
+    public DbSet<OrderStatusHistory> OrderStatusHistories => Set<OrderStatusHistory>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -25,6 +26,17 @@ public class OrderDbContext(DbContextOptions<OrderDbContext> options) : DbContex
         {
             entity.HasKey(i => i.Id);
             entity.Property(i => i.ProductName).IsRequired().HasMaxLength(200);
+        });
+
+        modelBuilder.Entity<OrderStatusHistory>(entity =>
+        {
+            entity.HasKey(h => h.Id);
+            entity.Property(h => h.Status).HasConversion<string>().HasMaxLength(50);
+            entity.HasIndex(h => h.OrderId);
+            entity.HasOne<Order>()
+                  .WithMany()
+                  .HasForeignKey(h => h.OrderId)
+                  .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/AuditService.Worker/AuditService.Worker.csproj" />
     <Project Path="src/NotificationService/NotificationService.csproj" />
     <Project Path="src/OrderService.Api/OrderService.Api.csproj" />
     <Project Path="src/OrderService.Worker/OrderService.Worker.csproj" />

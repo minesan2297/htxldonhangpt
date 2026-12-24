@@ -12,3 +12,5 @@ public record OrderResponse(
     List<OrderItemResponse> Items);
 
 public record OrderItemResponse(int Id, string ProductName, int Quantity);
+
+public record OrderStatusHistoryResponse(string Status, DateTime ChangedAt);
