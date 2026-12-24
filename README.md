@@ -11,6 +11,8 @@ Web Client (wwwroot) -> OrderService.Api -> RabbitMQ (order-processing) -> Order
         +---- SignalR (/hubs/orders) <--- NotificationService <--- RabbitMQ (order-events)
 ```
 
+Xem chi tiết sơ đồ luồng, bảng ánh xạ MEP và phân tích điểm lỗi tại [docs/architecture.md](docs/architecture.md).
+
 ### Các thành phần trong solution (`HeThongDonHang.slnx`)
 - `src/BuildingBlocks/OrderSystem.Contracts`: enum `OrderStatus`, tên queue/exchange (`RabbitMqNames`), message `ProcessOrderMessage` và event `OrderStatusChangedEvent`.
 - `src/BuildingBlocks/OrderSystem.Infrastructure`: entity `Order`/`OrderItem`, `OrderDbContext`, EF Core migrations và `RabbitMqConnectionProvider`.
